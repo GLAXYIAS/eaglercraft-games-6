@@ -1,0 +1,42 @@
+name: Import games
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and commit
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, shutil, subprocess, urllib.parse, urllib.request
+          repo = os.environ["GITHUB_REPOSITORY"].split("/")[-1]
+          index = int(repo.rsplit("-", 1)[-1]) - 1
+          tree_url = "https://api.github.com/repos/MilkdromedaStudios/all-of-eaglercraft/git/trees/main?recursive=1"
+          req = urllib.request.Request(tree_url, headers={"User-Agent": "eaglercraft-import", "Accept": "application/vnd.github+json"})
+          tree = json.load(urllib.request.urlopen(req))["tree"]
+          files = sorted([x for x in tree if x.get("type") == "blob" and x["path"].lower().endswith(".html")], key=lambda x: -x.get("size", 0))
+          bins = [{"files": [], "size": 0} for _ in range(6)]
+          for f in files:
+              b = min(bins, key=lambda b: b["size"])
+              b["files"].append(f["path"])
+              b["size"] += f.get("size", 0)
+          names = bins[index]["files"]
+          base = "https://raw.githubusercontent.com/MilkdromedaStudios/all-of-eaglercraft/main/"
+          for name in names:
+              print("Downloading", name, flush=True)
+              req = urllib.request.Request(base + urllib.parse.quote(name, safe=""), headers={"User-Agent": "eaglercraft-import"})
+              with urllib.request.urlopen(req) as r, open(name, "wb") as out:
+                  shutil.copyfileobj(r, out)
+          open(".nojekyll", "w").close()
+          subprocess.run(["git", "config", "user.name", "GLAXYIAS"], check=True)
+          subprocess.run(["git", "config", "user.email", "glaxyias@users.noreply.github.com"], check=True)
+          subprocess.run(["git", "config", "http.postBuffer", "1048576000"], check=True)
+          subprocess.run(["git", "add", "-A"], check=True)
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0:
+              subprocess.run(["git", "commit", "-m", "Add Eaglercraft games"], check=True)
+              subprocess.run(["git", "push"], check=True)
+          PYEOF
